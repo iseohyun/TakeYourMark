@@ -1,8 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:drawable="@drawable/take_your_mark_img"
-        android:width="108dp"
-        android:height="108dp"
-        android:gravity="center" />
-</layer-list>
+<!-- 런처 아이콘 앞면: 홈페이지 홍보 페이지의 대표 아이콘(html/source/TakeYourMark/icon.svg)을 옮긴 것.
+     바탕(#0B6EA6)은 ic_launcher_background. 둥근 · 원형 마스크에 잘리지 않게 가운데를 기준으로 0.86배 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.86"
+        android:scaleY="0.86"
+        android:translateY="-3">
+        <!-- 스타팅 블록 -->
+        <path android:fillColor="#00B8D4" android:pathData="M32,74 L58,75 L50,88 L32,88 Z" />
+        <path
+            android:pathData="M52,78 C62,78 62,84 60,84 L56,84"
+            android:strokeColor="#1AD2ED"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.5" />
+        <path android:fillColor="#1AD2ED" android:pathData="M22,68 L62,72 C63,72 63,75 62,75 L20,71 Z" />
+        <path android:fillColor="#1AD2ED" android:pathData="M24,60 L31,69 L22,68 Z" />
+        <!-- 수영 선수 -->
+        <path android:fillColor="#F7B896" android:pathData="M27,61 L35,53 L47,50 L44,43 L31,48 Z" />
+        <path android:fillColor="#EAA484" android:pathData="M50,71 L54,61 L52,48 L46,47 L45,61 L48,71 Z" />
+        <path android:fillColor="#E53935" android:pathData="M38,32 C46,28 58,30 65,36 C68,40 65,48 60,45 C55,42 47,45 43,51 L37,48 Z" />
+        <path android:fillColor="#F7B896" android:pathData="M58,34 C64,36 67,42 66,48 L62,48 C62,43 58,38 54,36 Z" />
+        <path android:fillColor="#F7B896" android:pathData="M62,40 L66,48 L61,72 L58,72 L60,48 Z" />
+        <path android:fillColor="#F7B896" android:pathData="M68,31 C74,31 80,35 80,41 L76,43 L71,40 Z" />
+        <path android:fillColor="#1E88E5" android:pathData="M68,31 C74,29 80,33 80,39 C76,37 72,37 68,31 Z" />
+        <path
+            android:pathData="M70,36 L79,36"
+            android:strokeColor="#0D47A1"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.8" />
+        <path android:fillColor="#0D47A1" android:pathData="M72,36 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" />
+    </group>
+</vector>

@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -179,14 +181,22 @@ data class AutoSettings(
     val maxTimeSec: Float = 3.0f,
     val isRandom: Boolean = true,
     val nextPrepareIntervalSec: Float = 10.0f, // 다음 준비까지의 시간 (기본 10초)
-    val stopMode: AutoStopMode = AutoStopMode.MANUAL_CLICK
+    val stopMode: AutoStopMode = AutoStopMode.MANUAL_CLICK,
+    // 자동 반복에 호루라기 절차(짧게 3번 → 길게 1번)를 넣을지
+    val includeWhistles: Boolean = true,
+    val shortToLongWhistleSec: Float = 5.0f,  // 짧게 3번 뒤 길게 1번까지 (옷 벗는 시간)
+    val longWhistleToMarksSec: Float = 3.0f,  // 길게 1번 뒤 Take your marks까지 (출발대에 오르는 시간)
+    // 출발 부저 길이 (모든 출발에 적용)
+    val hornDurationSec: Float = SignalSounds.DEFAULT_HORN_MS / 1000f
 )
 
 // --- 연습 상태 ---
 enum class PracticeState {
-    READY,       // 준비 전 또는 대기 상태
-    WAITING,     // 준비 구령 후 출발 대기 중
-    RUNNING      // 출발 비프음 발생 후
+    READY,          // 준비 전 또는 대기 상태
+    WHISTLE_SHORT,  // 호루라기 짧게 3번 뒤: 옷 벗고 출발대 뒤에 섬
+    WHISTLE_LONG,   // 호루라기 길게 1번 뒤: 출발대에 올라감
+    WAITING,        // Take your marks 구령 후 출발 대기 중
+    RUNNING         // 출발 부저 뒤
 }
 
 // --- 독립 타이머 레이블 데이터 상태 ---
@@ -215,6 +225,7 @@ fun StartPracticeScreen(modifier: Modifier = Modifier) {
     var showRulesDialog by remember { mutableStateOf(false) }
     var showRecordsDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showGuide by remember { mutableStateOf(false) }
 
     // 활성화된 타이머 인덱스 (-1: 시작 전, 0: #1, 1: #2, 2: #3)
     var activeTimerIndex by remember { mutableIntStateOf(-1) }
@@ -230,12 +241,12 @@ fun StartPracticeScreen(modifier: Modifier = Modifier) {
 
     // MediaPlayer 준비
     val preparePlayer = remember { MediaPlayer.create(context, R.raw.take_your_mark) }
-    val beepPlayer = remember { MediaPlayer.create(context, R.raw.take_your_mark_beep) }
+    val signalSounds = remember { SignalSounds() }
 
     DisposableEffect(Unit) {
         onDispose {
             preparePlayer?.release()
-            beepPlayer?.release()
+            signalSounds.release()
         }
     }
 
@@ -279,6 +290,18 @@ fun StartPracticeScreen(modifier: Modifier = Modifier) {
         }
     }
 
+    // 함수: 호루라기 짧게 3번 (옷 벗고 출발대 뒤에 위치)
+    val triggerShortWhistles = {
+        signalSounds.playShortWhistles()
+        practiceState = PracticeState.WHISTLE_SHORT
+    }
+
+    // 함수: 호루라기 길게 1번 (출발대에 올라감)
+    val triggerLongWhistle = {
+        signalSounds.playLongWhistle()
+        practiceState = PracticeState.WHISTLE_LONG
+    }
+
     // 함수: [준비] 실행 (순환 하이라이트 지정)
     val triggerPrepare = {
         preparePlayer?.apply {
@@ -308,9 +331,7 @@ fun StartPracticeScreen(modifier: Modifier = Modifier) {
 
     // 함수: [출발] 실행
     val triggerStart = {
-        beepPlayer?.apply {
-            if (isPlaying) seekTo(0) else start()
-        }
+        signalSounds.playHorn((autoSettings.hornDurationSec * 1000).toInt())
 
         if (activeTimerIndex in 0..2) {
             val targetLabel = timerLabels[activeTimerIndex]
@@ -340,10 +361,27 @@ fun StartPracticeScreen(modifier: Modifier = Modifier) {
     // --- 자동 반복 제어 코루틴 ---
     LaunchedEffect(autoSettings.isEnabled, practiceState) {
         if (autoSettings.isEnabled) {
+            // 한 회차의 시작: 호루라기 절차를 넣었으면 짧게 3번부터, 아니면 바로 Take your marks
+            val beginRound = {
+                if (autoSettings.includeWhistles) triggerShortWhistles() else triggerPrepare()
+            }
             when (practiceState) {
                 PracticeState.READY -> {
-                    delay(1500L) // READY 진입 후 1.5초 뒤 자동 준비
+                    delay(1500L) // READY 진입 후 1.5초 뒤 자동 시작
                     if (autoSettings.isEnabled && practiceState == PracticeState.READY) {
+                        beginRound()
+                    }
+                }
+                PracticeState.WHISTLE_SHORT -> {
+                    // 호루라기 소리가 끝난 뒤부터 대기 시간을 잰다
+                    delay(SignalSounds.SHORT_WHISTLES_TOTAL_MS + (autoSettings.shortToLongWhistleSec * 1000).toLong())
+                    if (autoSettings.isEnabled && practiceState == PracticeState.WHISTLE_SHORT) {
+                        triggerLongWhistle()
+                    }
+                }
+                PracticeState.WHISTLE_LONG -> {
+                    delay(SignalSounds.LONG_WHISTLE_MS + (autoSettings.longWhistleToMarksSec * 1000).toLong())
+                    if (autoSettings.isEnabled && practiceState == PracticeState.WHISTLE_LONG) {
                         triggerPrepare()
                     }
                 }
@@ -366,7 +404,7 @@ fun StartPracticeScreen(modifier: Modifier = Modifier) {
                     val nextPrepareDelayMs = (autoSettings.nextPrepareIntervalSec * 1000).toLong()
                     delay(nextPrepareDelayMs)
                     if (autoSettings.isEnabled && practiceState == PracticeState.RUNNING) {
-                        triggerPrepare()
+                        beginRound()
                     }
                 }
             }
@@ -382,7 +420,10 @@ fun StartPracticeScreen(modifier: Modifier = Modifier) {
         label = "CardWarningColorAnimation"
     )
 
-    Box(
+    // 📖 경기 안내 페이지 (연습 상태 · 타이머는 이 함수에 남아 있어 그대로 이어진다)
+    if (showGuide) {
+        GuideScreen(modifier = modifier, onBack = { showGuide = false })
+    } else Box(
         modifier = modifier
             .fillMaxSize()
             .padding(16.dp)
@@ -405,6 +446,14 @@ fun StartPracticeScreen(modifier: Modifier = Modifier) {
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // 📖 경기 안내 페이지
+                    FilledTonalIconButton(
+                        onClick = { showGuide = true },
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Text(text = "📖", fontSize = 16.sp)
+                    }
+
                     // ⚙️ 설정 아이콘
                     FilledTonalIconButton(
                         onClick = { showSettingsDialog = true },
@@ -446,68 +495,105 @@ fun StartPracticeScreen(modifier: Modifier = Modifier) {
                     containerColor = cardBackgroundColor
                 )
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // 시간 표시 (항상 00:00.00 형식 통일)
-                    val mainTimerFormatted = if (practiceState == PracticeState.WAITING) {
-                        String.format(
-                            Locale.getDefault(),
-                            "%02d:%02d.%02d",
-                            (elapsedTimeMillis / 1000) / 60,
-                            (elapsedTimeMillis / 1000) % 60,
-                            (elapsedTimeMillis % 1000) / 10
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // 시간 표시 (항상 00:00.00 형식 통일)
+                        val mainTimerFormatted = if (practiceState == PracticeState.WAITING) {
+                            String.format(
+                                Locale.getDefault(),
+                                "%02d:%02d.%02d",
+                                (elapsedTimeMillis / 1000) / 60,
+                                (elapsedTimeMillis / 1000) % 60,
+                                (elapsedTimeMillis % 1000) / 10
+                            )
+                        } else {
+                            "00:00.00"
+                        }
+
+                        Text(
+                            text = mainTimerFormatted,
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isWarningColor) Color(0xFFD32F2F) else MaterialTheme.colorScheme.primary
                         )
-                    } else {
-                        "00:00.00"
+
+                        // 지금 단계 안내
+                        Text(
+                            text = when (practiceState) {
+                                PracticeState.READY -> "대기"
+                                PracticeState.WHISTLE_SHORT -> "옷 벗고 출발대 뒤로"
+                                PracticeState.WHISTLE_LONG -> "출발대에 올라가기"
+                                PracticeState.WAITING -> "Take your marks"
+                                PracticeState.RUNNING -> "출발!"
+                            },
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
 
-                    Text(
-                        text = mainTimerFormatted,
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isWarningColor) Color(0xFFD32F2F) else MaterialTheme.colorScheme.primary
-                    )
+                    // 자동 반복 중 다음에 울릴 단계의 버튼만 깜빡인다
+                    val nextStep: PracticeState? = if (!autoSettings.isEnabled) null else when (practiceState) {
+                        PracticeState.READY, PracticeState.RUNNING ->
+                            if (autoSettings.includeWhistles) PracticeState.WHISTLE_SHORT else PracticeState.WAITING
+                        PracticeState.WHISTLE_SHORT -> PracticeState.WHISTLE_LONG
+                        PracticeState.WHISTLE_LONG -> PracticeState.WAITING
+                        PracticeState.WAITING -> PracticeState.RUNNING
+                    }
+                    // 수동 조작 시 자동 반복 정지 (정지 조건이 '수동 조작 시'일 때)
+                    val manual = { action: () -> Unit ->
+                        if (autoSettings.isEnabled && autoSettings.stopMode == AutoStopMode.MANUAL_CLICK) {
+                            autoSettings = autoSettings.copy(isEnabled = false)
+                        }
+                        action()
+                    }
 
-                    // 준비 & 출발 버튼 (엄격한 교대: 준비 후엔 출발만 활성화, 출발 후엔 준비만 활성화)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        // "준비" 버튼 (practiceState != WAITING 일 때만 활성화)
-                        val isPrepareBlinking = autoSettings.isEnabled && (practiceState == PracticeState.READY || practiceState == PracticeState.RUNNING)
-                        Button(
-                            onClick = {
-                                if (autoSettings.isEnabled && autoSettings.stopMode == AutoStopMode.MANUAL_CLICK) {
-                                    autoSettings = autoSettings.copy(isEnabled = false)
-                                }
-                                triggerPrepare()
-                            },
+                    // 단계 버튼: 호루라기 짧게 3번 → 호루라기 길게 1번 → 준비(Take your marks) → 출발(부저)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        StepButton(
+                            caption = "호루라기",
+                            label = "짧게 ×3",
+                            color = Color(0xFF00897B),
                             enabled = practiceState != PracticeState.WAITING,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0288D1)),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.alpha(if (isPrepareBlinking) animatedAlpha else 1.0f)
-                        ) {
-                            Text("준비", fontSize = 14.sp)
-                        }
-
-                        // "출발" 버튼 (practiceState == WAITING 일 때만 활성화)
-                        val isStartBlinking = autoSettings.isEnabled && practiceState == PracticeState.WAITING
-                        Button(
-                            onClick = {
-                                if (autoSettings.isEnabled && autoSettings.stopMode == AutoStopMode.MANUAL_CLICK) {
-                                    autoSettings = autoSettings.copy(isEnabled = false)
-                                }
-                                triggerStart()
-                            },
+                            blinkAlpha = if (nextStep == PracticeState.WHISTLE_SHORT) animatedAlpha else 1f,
+                            onClick = { manual(triggerShortWhistles) }
+                        )
+                        StepButton(
+                            caption = "호루라기",
+                            label = "길게",
+                            color = Color(0xFF00695C),
+                            enabled = practiceState != PracticeState.WAITING,
+                            blinkAlpha = if (nextStep == PracticeState.WHISTLE_LONG) animatedAlpha else 1f,
+                            onClick = { manual(triggerLongWhistle) }
+                        )
+                        StepButton(
+                            caption = "구령",
+                            label = "준비",
+                            color = Color(0xFF0288D1),
+                            enabled = practiceState != PracticeState.WAITING,
+                            blinkAlpha = if (nextStep == PracticeState.WAITING) animatedAlpha else 1f,
+                            onClick = { manual(triggerPrepare) }
+                        )
+                        StepButton(
+                            caption = "부저",
+                            label = "출발",
+                            color = Color(0xFFD32F2F),
                             enabled = practiceState == PracticeState.WAITING,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.alpha(if (isStartBlinking) animatedAlpha else 1.0f)
-                        ) {
-                            Text("출발", fontSize = 14.sp)
-                        }
+                            blinkAlpha = if (nextStep == PracticeState.RUNNING) animatedAlpha else 1f,
+                            onClick = { manual(triggerStart) }
+                        )
                     }
                 }
             }
@@ -680,6 +766,33 @@ private fun RecordChip(index: Int, timeStr: String) {
     }
 }
 
+// --- 출발 절차 단계 버튼 (위: 신호 종류, 아래: 단계 이름) ---
+@Composable
+private fun RowScope.StepButton(
+    caption: String,
+    label: String,
+    color: Color,
+    enabled: Boolean,
+    blinkAlpha: Float,
+    onClick: () -> Unit
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        colors = ButtonDefaults.buttonColors(containerColor = color),
+        shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+        modifier = Modifier
+            .weight(1f)
+            .alpha(blinkAlpha)
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(caption, fontSize = 10.sp)
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
 // --- ⚙️ 설정 다이얼로그 ---
 @Composable
 fun SettingsDialog(
@@ -693,12 +806,16 @@ fun SettingsDialog(
     var isRandom by remember { mutableStateOf(settings.isRandom) }
     var nextPrepareInterval by remember { mutableFloatStateOf(settings.nextPrepareIntervalSec) }
     var stopMode by remember { mutableStateOf(settings.stopMode) }
+    var includeWhistles by remember { mutableStateOf(settings.includeWhistles) }
+    var shortToLong by remember { mutableFloatStateOf(settings.shortToLongWhistleSec) }
+    var longToMarks by remember { mutableFloatStateOf(settings.longWhistleToMarksSec) }
+    var hornDuration by remember { mutableFloatStateOf(settings.hornDurationSec) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "출발신호 자동 반복 설정 ⚙️",
+                text = "출발신호 설정 ⚙️",
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp
             )
@@ -797,7 +914,61 @@ fun SettingsDialog(
 
                 HorizontalDivider()
 
-                // 5. 자동 반복 정지 조건
+                // 5. 호루라기 절차 (정식 경기 순서)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("호루라기 절차 포함", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text("짧게 3번 → 길게 1번 → Take your marks → 부저", fontSize = 11.sp, color = Color.Gray)
+                    }
+                    Switch(
+                        checked = includeWhistles,
+                        onCheckedChange = { includeWhistles = it }
+                    )
+                }
+                if (includeWhistles) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("짧게 3번 → 길게 1번: ${String.format(Locale.getDefault(), "%.0f초", shortToLong)} (옷 벗는 시간)", fontSize = 12.sp)
+                        Slider(
+                            value = shortToLong,
+                            onValueChange = { shortToLong = it },
+                            valueRange = 2.0f..30.0f,
+                            steps = 27
+                        )
+                        Text("길게 1번 → Take your marks: ${String.format(Locale.getDefault(), "%.0f초", longToMarks)} (출발대에 오르는 시간)", fontSize = 12.sp)
+                        Slider(
+                            value = longToMarks,
+                            onValueChange = { longToMarks = it },
+                            valueRange = 1.0f..10.0f,
+                            steps = 8
+                        )
+                    }
+                }
+
+                HorizontalDivider()
+
+                // 6. 출발 부저 길이 (자동 · 수동 모두 적용)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("출발 부저 길이", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(
+                        "부저 길이: ${String.format(Locale.getDefault(), "%.2f초", hornDuration)} (기본 ${String.format(Locale.getDefault(), "%.1f초", SignalSounds.DEFAULT_HORN_MS / 1000f)})",
+                        fontSize = 12.sp
+                    )
+                    Slider(
+                        value = hornDuration,
+                        onValueChange = { hornDuration = it },
+                        valueRange = 0.1f..1.0f,
+                        steps = 17
+                    )
+                    Text("규정에 부저 길이 기준이 없어 국제 경기에서 들리는 길이로 기본값을 정했습니다.", fontSize = 11.sp, color = Color.Gray)
+                }
+
+                HorizontalDivider()
+
+                // 7. 자동 반복 정지 조건
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("자동 반복 정지 조건", fontWeight = FontWeight.Bold, fontSize = 14.sp)
 
@@ -829,7 +1000,11 @@ fun SettingsDialog(
                             maxTimeSec = maxTime,
                             isRandom = isRandom,
                             nextPrepareIntervalSec = nextPrepareInterval,
-                            stopMode = stopMode
+                            stopMode = stopMode,
+                            includeWhistles = includeWhistles,
+                            shortToLongWhistleSec = shortToLong,
+                            longWhistleToMarksSec = longToMarks,
+                            hornDurationSec = hornDuration
                         )
                     )
                     onDismiss()
@@ -1001,6 +1176,15 @@ fun RulesDialog(onDismiss: () -> Unit) {
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                RuleItem(
+                    title = "0. 정식 경기 출발 절차 (호루라기 신호)",
+                    subTitle = "World Aquatics Competition Regulations - Swimming, Rule SW 2.1.5",
+                    quote = "\"At the start of each event, the Referee shall signal to the swimmers by a series of short whistles inviting them to remove all clothing except for swimwear, followed by a long whistle indicating that they should take their position on the starting platform.\"",
+                    description = "① 호루라기 짧게 3번: 수영복만 남기고 옷을 벗은 뒤 출발대 뒤에 섭니다.\n② 호루라기 길게 1번: 출발대에 올라갑니다. (배영 · 혼계영은 바로 물에 들어가고, 두 번째 긴 호루라기에 출발 자세를 잡습니다.)\n③ \"Take your marks\": 출발 자세를 잡고 완전히 정지합니다.\n④ 부저(혼): 도약합니다.\n앱에서는 단계마다 버튼을 누르거나, ⚙️ 설정의 자동 반복으로 전체 순서를 되풀이할 수 있습니다."
+                )
+
+                HorizontalDivider()
+
                 RuleItem(
                     title = "1. 차려 명령 및 예비 동작(정지 상태) 규정",
                     subTitle = "World Aquatics Competition Regulations - Part 2, Chapter 3 (Swimming), Rule 4.1 & 4.2",

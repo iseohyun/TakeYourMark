@@ -3,6 +3,10 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// 릴리스 서명 키: 내 모든 앱이 같은 키를 쓴다(앱 허브에서 업데이트가 이어지도록).
+// 값은 사용자 gradle.properties(%USERPROFILE%\.gradle\gradle.properties)에 둔다.
+val releaseStoreFile = providers.gradleProperty("ISEOHYUN_RELEASE_STORE_FILE").orNull
+
 android {
     namespace = "com.example.takeyourmark"
     compileSdk {
@@ -10,7 +14,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.takeyourmark"
+        applicationId = "com.iseohyun.takeyourmark"
         minSdk = 24
         targetSdk = 37
         versionCode = 1
@@ -19,10 +23,24 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (releaseStoreFile != null) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = providers.gradleProperty("ISEOHYUN_RELEASE_STORE_PASSWORD").get()
+                keyAlias = providers.gradleProperty("ISEOHYUN_RELEASE_KEY_ALIAS").get()
+                keyPassword = providers.gradleProperty("ISEOHYUN_RELEASE_KEY_PASSWORD").get()
+            }
+        }
+    }
+
     buildTypes {
         release {
             optimization {
                 enable = false
+            }
+            if (releaseStoreFile != null) {
+                signingConfig = signingConfigs.getByName("release")
             }
         }
     }

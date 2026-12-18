@@ -1,29 +1,17 @@
 package com.example.takeyourmark
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.iseohyun.commongui.CardTitle
+import com.iseohyun.commongui.GuiCard
+import com.iseohyun.commongui.LocalTokens
+import com.iseohyun.commongui.PageColumn
 
 /** 안내 페이지의 한 묶음. 설명을 더하려면 [guideSections]에 항목을 추가한다. */
 data class GuideSection(
@@ -62,73 +50,30 @@ val guideSections = listOf(
     )
 )
 
+/** 경기 안내 화면 */
 @Composable
-fun GuideScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
-    BackHandler(onBack = onBack)
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalIconButton(onClick = onBack, modifier = Modifier.size(38.dp)) {
-                Text("←", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = "경기 안내",
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-
-        Spacer(modifier = Modifier.padding(top = 12.dp))
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            guideSections.forEach { section -> GuideSectionCard(section) }
-        }
+fun GuidePage() {
+    PageColumn {
+        guideSections.forEach { section -> GuideSectionCard(section) }
     }
 }
 
 @Composable
 private fun GuideSectionCard(section: GuideSection) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = section.title,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
+    val t = LocalTokens.current
+    GuiCard {
+        CardTitle(section.title)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             section.lines.forEach { line ->
                 if (line.step != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = line.step,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                        Text(text = line.text, fontSize = 14.sp, lineHeight = 20.sp)
+                        Text(text = line.step, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = t.muted)
+                        Text(text = line.text, fontSize = 14.sp, lineHeight = 20.sp, color = t.fg)
                     }
                 } else {
                     Row {
-                        Text("•  ", fontSize = 14.sp)
-                        Text(text = line.text, fontSize = 14.sp, lineHeight = 20.sp)
+                        Text("•  ", fontSize = 14.sp, color = t.muted)
+                        Text(text = line.text, fontSize = 14.sp, lineHeight = 20.sp, color = t.fg)
                     }
                 }
             }
